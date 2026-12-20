@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,6 +28,7 @@ namespace LiveCaptionsTranslator.apis
             { "LMStudio", LMStudio },
             { "DeepL", DeepL },
             { "OpenRouter", OpenRouter },
+            { "OpenCodeGo", OpenCodeGo },
             { "Youdao", Youdao },
             { "MTranServer", MTranServer },
             { "Baidu", Baidu },
@@ -33,7 +36,7 @@ namespace LiveCaptionsTranslator.apis
         };
         public static readonly List<string> LLM_BASED_APIS = new()
         {
-            "Ollama", "OpenAI", "OpenRouter", "LMStudio"
+            "Ollama", "OpenAI", "OpenRouter", "OpenCodeGo", "LMStudio"
         };
         public static readonly List<string> NO_CONFIG_APIS = new()
         {
@@ -49,6 +52,8 @@ namespace LiveCaptionsTranslator.apis
         {
             Timeout = TimeSpan.FromSeconds(8)
         };
+        private static readonly string UserAgent =
+            $"LiveCaptions-Translator/{Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "unknown"}";
         private static int openai_fallback_index = 0;
 
         public static async Task<string> OpenAI(string text, CancellationToken token = default)
@@ -318,6 +323,87 @@ namespace LiveCaptionsTranslator.apis
             try
             {
                 response = await client.PostAsync(apiUrl, content, token);
+            }
+            catch (OperationCanceledException ex)
+            {
+                if (ex.Message.StartsWith("The request"))
+                    return $"[ERROR] Translation Failed: The request was canceled due to timeout (> 8 seconds), " +
+                           $"please use a faster API or check network connection.";
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return $"[ERROR] Translation Failed: {ex.Message}";
+            }
+
+            if (response.IsSuccessStatusCode)
+            {
+                var responseContent = await response.Content.ReadAsStringAsync();
+                var jsonResponse = JsonSerializer.Deserialize<JsonElement>(responseContent);
+                var output = jsonResponse.GetProperty("choices")[0]
+                                         .GetProperty("message")
+                                         .GetProperty("content")
+                                         .GetString() ?? string.Empty;
+                return RegexPatterns.ModelThinking().Replace(output, "");
+            }
+            else
+                return $"[ERROR] Translation Failed: HTTP Error - {response.StatusCode}";
+        }
+
+        public static async Task<string> OpenCodeGo(string text, CancellationToken token = default)
+        {
+            var config = Translator.Setting["OpenCodeGo"] as OpenCodeGoConfig;
+            string language = OpenCodeGoConfig.SupportedLanguages.TryGetValue(
+                Translator.Setting.TargetLanguage, out var langValue) ? langValue : Translator.Setting.TargetLanguage;
+            string apiUrl = TextUtil.NormalizeUrl(OpenCodeGoConfig.BaseUrl) + "/chat/completions";
+
+            var messages = new List<BaseLLMConfig.Message>
+            {
+                new BaseLLMConfig.Message { role = "system", content = string.Format(Prompt, language) },
+                new BaseLLMConfig.Message { role = "user", content = $"🔤 {text} 🔤" }
+            };
+
+            if (Translator.Setting.ContextAware)
+            {
+                foreach (var entry in Translator.Caption.AwareContexts)
+                {
+                    string translatedText = entry.TranslatedText;
+                    if (translatedText.Contains("[ERROR]") || translatedText.Contains("[WARNING]"))
+                        continue;
+                    translatedText = RegexPatterns.NoticePrefix().Replace(translatedText, "");
+
+                    messages.InsertRange(1, [
+                        new BaseLLMConfig.Message { role = "user", content = $"🔤 {entry.SourceText} 🔤" },
+                        new BaseLLMConfig.Message { role = "assistant", content = $"{translatedText}" }
+                    ]);
+                }
+            }
+
+            var requestData = new
+            {
+                model = config.ModelName,
+                messages = messages,
+                temperature = config.Temperature,
+                max_tokens = 128
+            };
+
+            string jsonContent = JsonSerializer.Serialize(requestData);
+            var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
+
+            // The shared client must not keep headers from another provider.
+            client.DefaultRequestHeaders.Clear();
+            var request = new HttpRequestMessage(HttpMethod.Post, apiUrl)
+            {
+                Content = content
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
+            request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+            request.Headers.TryAddWithoutValidation("x-opencode-session", config.SessionId);
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await client.SendAsync(request, token);
             }
             catch (OperationCanceledException ex)
             {

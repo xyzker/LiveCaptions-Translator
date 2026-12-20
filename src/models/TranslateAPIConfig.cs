@@ -175,6 +175,34 @@ namespace LiveCaptionsTranslator.models
         }
     }
 
+    public class OpenCodeGoConfig : BaseLLMConfig
+    {
+        public const string BaseUrl = "https://opencode.ai/inference/go/openai/v1";
+        public const string DefaultModel = "deepseek-v4.1-flash";
+
+        private string apiKey = "";
+
+        public OpenCodeGoConfig()
+        {
+            ModelName = DefaultModel;
+        }
+
+        public string ApiKey
+        {
+            get => apiKey;
+            set
+            {
+                apiKey = value;
+                OnPropertyChanged();
+            }
+        }
+
+        // OpenCode Go requires x-opencode-session on every chat request. One config keeps one id
+        // for all of its requests, like one conversation, so routing and prompt cache stay stable.
+        [JsonIgnore]
+        public string SessionId { get; } = Guid.NewGuid().ToString();
+    }
+
     public class LMStudioConfig : BaseLLMConfig
     {
         public class Response
