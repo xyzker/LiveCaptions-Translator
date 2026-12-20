@@ -35,6 +35,8 @@ namespace LiveCaptionsTranslator.models
             get => displayOriginalCaption;
             set
             {
+                if (displayOriginalCaption == value)
+                    return;
                 displayOriginalCaption = value;
                 OnPropertyChanged("DisplayOriginalCaption");
             }
@@ -44,6 +46,8 @@ namespace LiveCaptionsTranslator.models
             get => displayTranslatedCaption;
             set
             {
+                if (displayTranslatedCaption == value)
+                    return;
                 displayTranslatedCaption = value;
                 OnPropertyChanged("DisplayTranslatedCaption");
             }
@@ -54,6 +58,8 @@ namespace LiveCaptionsTranslator.models
             get => overlayOriginalCaption;
             set
             {
+                if (overlayOriginalCaption == value)
+                    return;
                 overlayOriginalCaption = value;
                 OnPropertyChanged("OverlayOriginalCaption");
             }
@@ -63,6 +69,8 @@ namespace LiveCaptionsTranslator.models
             get => overlayNoticePrefix;
             set
             {
+                if (overlayNoticePrefix == value)
+                    return;
                 overlayNoticePrefix = value;
                 OnPropertyChanged("OverlayNoticePrefix");
             }
@@ -72,6 +80,8 @@ namespace LiveCaptionsTranslator.models
             get => overlayCurrentTranslation;
             set
             {
+                if (overlayCurrentTranslation == value)
+                    return;
                 overlayCurrentTranslation = value;
                 OnPropertyChanged("OverlayCurrentTranslation");
             }

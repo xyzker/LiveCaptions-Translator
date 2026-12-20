@@ -96,32 +96,39 @@ namespace LiveCaptionsTranslator
                     lastEOSIndex = fullText.LastIndexOfAny(TextUtil.PUNC_EOS);
                 string latestCaption = fullText.Substring(lastEOSIndex + 1);
 
-                // If the last sentence is too short, extend it by adding the previous sentence.
+                // If a completed sentence is too short, extend it by adding the previous sentence.
                 // Note: LiveCaptions may generate multiple characters including EOS at once.
-                if (lastEOSIndex > 0 && Encoding.UTF8.GetByteCount(latestCaption) < TextUtil.SHORT_THRESHOLD)
+                // Only extend completed sentences; extending the still-growing tail makes the
+                // displayed source line jump whenever the tail reaches `SHORT_THRESHOLD`.
+                if (Array.IndexOf(TextUtil.PUNC_EOS, latestCaption[^1]) != -1 &&
+                    lastEOSIndex > 0 &&
+                    Encoding.UTF8.GetByteCount(latestCaption) < TextUtil.SHORT_THRESHOLD)
                 {
                     lastEOSIndex = fullText[0..lastEOSIndex].LastIndexOfAny(TextUtil.PUNC_EOS);
                     latestCaption = fullText.Substring(lastEOSIndex + 1);
                 }
 
-                // `OverlayOriginalCaption`: The sentence to be displayed on Overlay Window.
-                Caption.OverlayOriginalCaption = latestCaption;
+                // `OverlayOriginalCaption`: The sentence(s) to be displayed on Overlay Window.
+                // Walk back from the (possibly extended) `lastEOSIndex`, computing the value
+                // once so the overlay isn't updated twice per tick.
+                int overlayEOSIndex = lastEOSIndex;
+                string overlayCaption = latestCaption;
                 for (int historyCount = Math.Min(Setting.DisplaySentences, Caption.Contexts.Count);
-                     historyCount > 0 && lastEOSIndex > 0;
+                     historyCount > 0 && overlayEOSIndex > 0;
                      historyCount--)
                 {
-                    lastEOSIndex = fullText[0..lastEOSIndex].LastIndexOfAny(TextUtil.PUNC_EOS);
-                    Caption.OverlayOriginalCaption = fullText.Substring(lastEOSIndex + 1);
+                    overlayEOSIndex = fullText[0..overlayEOSIndex].LastIndexOfAny(TextUtil.PUNC_EOS);
+                    overlayCaption = fullText.Substring(overlayEOSIndex + 1);
                 }
+                if (string.CompareOrdinal(Caption.OverlayOriginalCaption, overlayCaption) != 0)
+                    Caption.OverlayOriginalCaption = overlayCaption;
 
                 // `DisplayOriginalCaption`: The sentence to be displayed on Main Window.
-                if (string.CompareOrdinal(Caption.DisplayOriginalCaption, latestCaption) != 0)
-                {
-                    Caption.DisplayOriginalCaption = latestCaption;
-                    // If the last sentence is too long, truncate it when displayed.
-                    Caption.DisplayOriginalCaption =
-                        TextUtil.ShortenDisplaySentence(Caption.DisplayOriginalCaption, TextUtil.VERYLONG_THRESHOLD);
-                }
+                // If the last sentence is too long, truncate it when displayed.
+                string displayOriginalCaption =
+                    TextUtil.ShortenDisplaySentence(latestCaption, TextUtil.VERYLONG_THRESHOLD);
+                if (string.CompareOrdinal(Caption.DisplayOriginalCaption, displayOriginalCaption) != 0)
+                    Caption.DisplayOriginalCaption = displayOriginalCaption;
 
                 // Prepare for `OriginalCaption`. If Expanded, only retain the complete sentence.
                 int lastEOS = latestCaption.LastIndexOfAny(TextUtil.PUNC_EOS);
