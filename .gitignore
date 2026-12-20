@@ -364,5 +364,5 @@ FodyWeavers.xsd
 
 .idea/
 .pi
-settings.json
-translation_history.json
+setting.json
+translation_history.db
